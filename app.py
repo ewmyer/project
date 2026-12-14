@@ -1,13 +1,20 @@
+import folium
 import pandas as pd
 import streamlit as st
+from streamlit_folium import st_folium
 
 from transform import score_by_cuisine_and_boro
 
 DATA_FILE = "data/restaurants.csv"
 
+# folium gets really slow with thousands of markers
+MAX_PINS = 500
+
 # cuisines with only a handful of restaurants give misleading averages
 MIN_RESTAURANTS = 30
 TOP_N = 10
+
+GRADE_COLORS = {"A": "green", "B": "orange", "C": "red"}
 
 
 @st.cache_data
@@ -24,6 +31,27 @@ def cuisine_averages(df: pd.DataFrame) -> pd.Series:
     common = counts[counts >= MIN_RESTAURANTS].index
     averages = df[df["cuisine"].isin(common)].groupby("cuisine")["score"].mean()
     return averages.sort_values().round(1)
+
+
+def make_map(df: pd.DataFrame) -> folium.Map:
+    center = (df["latitude"].mean(), df["longitude"].mean())
+    restaurant_map = folium.Map(location=center, zoom_start=14)
+
+    for _, row in df.iterrows():
+        color = GRADE_COLORS.get(row["grade"], "gray")
+        popup = (
+            f"<b>{row['name']}</b><br>{row['address']}<br>"
+            f"Grade: {row['grade']}<br>Score: {row['score']}<br>"
+            f"Critical violations: {row['critical_violations']}"
+        )
+        folium.Marker(
+            (row["latitude"], row["longitude"]),
+            popup=popup,
+            tooltip=row["name"],
+            icon=folium.Icon(color=color),
+        ).add_to(restaurant_map)
+
+    return restaurant_map
 
 
 st.title("NYC Restaurant Health Grades")
@@ -83,3 +111,25 @@ else:
 
 with st.expander("Average score by cuisine and borough"):
     st.dataframe(score_by_cuisine_and_boro(restaurants, MIN_RESTAURANTS))
+
+# map
+st.subheader("Map")
+if len(filtered) > MAX_PINS:
+    st.info(
+        f"{len(filtered):,} restaurants match. Narrow it down to {MAX_PINS} or fewer "
+        "(pick a cuisine or enter a ZIP code) to see the map."
+    )
+else:
+    # returned_objects=[] stops the app from rerunning every time you pan the map
+    st_folium(
+        make_map(filtered),
+        returned_objects=[],
+        use_container_width=True,
+    )
+
+st.subheader("Most critical violations")
+worst = filtered.sort_values("critical_violations", ascending=False).head(TOP_N)
+st.dataframe(
+    worst[["name", "address", "cuisine", "grade", "score", "critical_violations"]],
+    hide_index=True,
+)
