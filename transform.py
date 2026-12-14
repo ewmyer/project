@@ -2,6 +2,9 @@ import pandas as pd
 
 RAW_FILE = "data/raw_inspections.csv"
 
+# Z, P and N mean the grade is pending or not given yet, so only keep real letter grades
+VALID_GRADES = ["A", "B", "C"]
+
 
 def load_raw(path: str) -> pd.DataFrame:
     # read these as text, otherwise pandas turns zips into floats like 10001.0
@@ -42,6 +45,35 @@ def clean_inspections(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def latest_inspection(df: pd.DataFrame) -> pd.DataFrame:
+    # the data has one row per violation, so a single inspection can be many rows.
+    # all rows from the same inspection share the score, so keeping the last one is fine
+    df = df.sort_values(["camis", "inspection_date"])
+    latest = df.drop_duplicates(subset="camis", keep="last")
+    keep = [
+        "camis",
+        "name",
+        "address",
+        "boro",
+        "zipcode",
+        "cuisine",
+        "latitude",
+        "longitude",
+        "inspection_date",
+        "score",
+    ]
+    return latest[keep]
+
+
+def latest_grade(df: pd.DataFrame) -> pd.DataFrame:
+    # the newest inspection doesn't always come with a grade (re-inspections pending etc),
+    # so look for the most recent real letter grade separately
+    graded = df[df["grade"].isin(VALID_GRADES)]
+    graded = graded.sort_values(["camis", "inspection_date"])
+    graded = graded.drop_duplicates(subset="camis", keep="last")
+    return graded[["camis", "grade"]]
+
+
 # ---- tests (run with: python -m pytest transform.py) ----
 
 def make_sample() -> pd.DataFrame:
@@ -69,6 +101,20 @@ def test_clean_inspections():
     assert cleaned["name"].iloc[0] == "Joes Pizza"
     assert cleaned["address"].iloc[0] == "7 Carmine St"
     assert pd.api.types.is_numeric_dtype(cleaned["score"])
+
+
+def test_latest_inspection():
+    latest = latest_inspection(clean_inspections(make_sample()))
+    assert len(latest) == 2
+    joes = latest[latest["camis"] == "1"].iloc[0]
+    assert joes["score"] == 9
+
+
+def test_latest_grade():
+    grades = latest_grade(clean_inspections(make_sample()))
+    # joe's newest inspection has no grade, so it should fall back to the B from March
+    joes = grades[grades["camis"] == "1"].iloc[0]
+    assert joes["grade"] == "B"
 
 
 if __name__ == "__main__":
