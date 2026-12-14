@@ -94,6 +94,20 @@ def build_restaurants(df: pd.DataFrame) -> pd.DataFrame:
     return restaurants
 
 
+def score_by_cuisine_and_boro(
+    restaurants: pd.DataFrame, min_restaurants: int
+) -> pd.DataFrame:
+    # small groups make the averages jumpy, so drop cuisines without enough places
+    cuisine_counts = restaurants["cuisine"].value_counts()
+    common = cuisine_counts[cuisine_counts >= min_restaurants].index
+    subset = restaurants[restaurants["cuisine"].isin(common)]
+
+    table = subset.pivot_table(
+        index="cuisine", columns="boro", values="score", aggfunc="mean"
+    )
+    return table.round(1)
+
+
 # ---- tests (run with: python -m pytest transform.py) ----
 
 def make_sample() -> pd.DataFrame:
