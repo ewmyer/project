@@ -1,6 +1,7 @@
 import pandas as pd
 
 RAW_FILE = "data/raw_inspections.csv"
+OUTPUT_FILE = "data/restaurants.csv"
 
 # Z, P and N mean the grade is pending or not given yet, so only keep real letter grades
 VALID_GRADES = ["A", "B", "C"]
@@ -74,6 +75,25 @@ def latest_grade(df: pd.DataFrame) -> pd.DataFrame:
     return graded[["camis", "grade"]]
 
 
+def count_critical(df: pd.DataFrame) -> pd.DataFrame:
+    critical = df[df["critical_flag"] == "Critical"]
+    counts = critical.groupby("camis").size().reset_index(name="critical_violations")
+    return counts
+
+
+def build_restaurants(df: pd.DataFrame) -> pd.DataFrame:
+    restaurants = latest_inspection(df)
+    restaurants = restaurants.merge(latest_grade(df), on="camis", how="left")
+    restaurants = restaurants.merge(count_critical(df), on="camis", how="left")
+
+    # restaurants with no critical violations don't show up in the counts
+    restaurants["critical_violations"] = (
+        restaurants["critical_violations"].fillna(0).astype(int)
+    )
+    restaurants["grade"] = restaurants["grade"].fillna("Not graded")
+    return restaurants
+
+
 # ---- tests (run with: python -m pytest transform.py) ----
 
 def make_sample() -> pd.DataFrame:
@@ -117,6 +137,14 @@ def test_latest_grade():
     assert joes["grade"] == "B"
 
 
+def test_build_restaurants():
+    restaurants = build_restaurants(clean_inspections(make_sample()))
+    joes = restaurants[restaurants["camis"] == "1"].iloc[0]
+    tacos = restaurants[restaurants["camis"] == "2"].iloc[0]
+    assert joes["critical_violations"] == 2
+    assert tacos["critical_violations"] == 0
+
+
 if __name__ == "__main__":
     try:
         raw = load_raw(RAW_FILE)
@@ -125,4 +153,11 @@ if __name__ == "__main__":
         raise SystemExit(1)
 
     cleaned = clean_inspections(raw)
-    print(f"{len(raw)} raw rows -> {len(cleaned)} after cleaning")
+    restaurants = build_restaurants(cleaned)
+    restaurants.to_csv(OUTPUT_FILE, index=False)
+
+    print(
+        f"{len(raw)} raw rows -> {len(cleaned)} after cleaning "
+        f"-> {len(restaurants)} restaurants"
+    )
+    print(f"saved to {OUTPUT_FILE}")
